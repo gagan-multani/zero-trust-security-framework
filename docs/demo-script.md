@@ -19,18 +19,18 @@ Total target runtime: **8–10 minutes**.
 1. Open the EHR app via Pomerium → automatic OIDC redirect to Keycloak.
 2. Log in as `doctor.alice` with password + TOTP.
 3. Land on the patient list. Open patient #42, show the record.
-4. Highlight in the audit log: `decision=allow risk=12 user=doctor.alice geo=Bangalore,IN`.
+4. Highlight in the audit log: `decision=allow risk=12 user=doctor.alice geo=Lucerne,CH asn=AS3303-Swisscom`.
 
 **Talking point:** *"At login, we authenticated. But Zero Trust isn't done — it's just begun."*
 
 ## Scene 2 — Impossible travel detection (90 sec)
 
-1. In a separate terminal: `python apps/attack-sim/impossible_travel.py --token <session-token>` — replays the same session from a London IP using a forged X-Forwarded-For header.
+1. In a separate terminal: `python apps/attack-sim/impossible_travel.py --token <session-token>` — replays the same session from a Lugano IP using a forged X-Forwarded-For header.
 2. Within 5 seconds: the original browser tab loses access (401).
-3. Show audit log: `signal=session-revoked reason=impossible-travel from=Bangalore,IN to=London,GB delta=4m23s velocity=>>impossible`.
+3. Show audit log: `signal=session-revoked reason=impossible-travel from=Lucerne,CH to=Lugano,CH delta=4m23s distance=205km velocity=>>impossible`.
 4. Show Pomerium log entry confirming session terminated mid-flight.
 
-**Talking point:** *"Same valid token. Same authenticated user. Different geography in an impossible amount of time. The session is killed without waiting for the next login."*
+**Talking point:** *"Same valid token. Same authenticated user. Same country, even — but a 200 km jump across the Alps in 4 minutes is physically impossible. The Risk Evaluator caught it on velocity, not on borders. The session is killed without waiting for the next login."*
 
 ## Scene 3 — Bulk exfiltration (90 sec)
 

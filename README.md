@@ -87,7 +87,7 @@ See [`docs/nist-800-207-mapping.md`](./docs/nist-800-207-mapping.md) for the ful
 
 ## Live demo scenarios
 
-1. **Impossible travel** — Doctor logs in from Bangalore. Four minutes later, an API call from the same session arrives from London. Risk Evaluator flags the impossibility, emits a CAEP `session-revoked` signal, and Pomerium terminates the session within seconds.
+1. **Impossible travel** — Doctor logs in from Lucerne. Four minutes later, an API call from the same session arrives from Lugano — across the Alps, in a different language region. The 200+ km jump in 4 minutes is physically impossible. Risk Evaluator flags the velocity, emits a CAEP `session-revoked` signal, and Pomerium terminates the session within seconds.
 2. **Bulk exfiltration** — Doctor reads 200+ patient records in 30 seconds. Behavioral threshold tripped → session frozen, audit alert fired to SOC.
 3. **Step-up authentication** — Doctor accesses `/admin/export`. Even though the session is valid, the policy demands a fresh MFA challenge before allowing the action.
 
