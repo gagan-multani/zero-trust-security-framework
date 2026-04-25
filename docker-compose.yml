@@ -1,0 +1,142 @@
+# =============================================================================
+# ContinuousGuard — local development stack
+#
+# Phase 0 services (default profile): Postgres, Redis, Keycloak, OPA
+# Phase 2+ services (profile: phase2):  Pomerium IAP
+# Phase 3+ services (profile: phase3):  Mock EHR app, Risk Evaluator
+#
+# Bring up only what's needed for the current phase. See `make help`.
+# =============================================================================
+
+name: continuous-guard
+
+networks:
+  ztna:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  keycloak-data:
+
+services:
+
+  # --- Postgres: backing store for Keycloak ---------------------------------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-keycloak}
+      POSTGRES_USER: ${POSTGRES_USER:-keycloak}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-keycloak_local_only}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [ztna]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-keycloak} -d ${POSTGRES_DB:-keycloak}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # --- Keycloak: Identity Provider (OIDC + TOTP MFA) ------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-keycloak}
+      KC_DB_USERNAME: ${POSTGRES_USER:-keycloak}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-keycloak_local_only}
+      KC_HOSTNAME: ${KC_HOSTNAME:-localhost}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./keycloak/import:/opt/keycloak/data/import:ro
+    ports:
+      - "${KC_HTTP_PORT:-8080}:8080"
+    networks: [ztna]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # --- Redis: session store for the Risk Evaluator --------------------------
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-redis_local_only}", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    networks: [ztna]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_local_only}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # --- OPA: Policy Engine ---------------------------------------------------
+  opa:
+    image: openpolicyagent/opa:1.15.2-static
+    restart: unless-stopped
+    command:
+      - "run"
+      - "--server"
+      - "--log-level=info"
+      - "--addr=0.0.0.0:8181"
+      - "/policies"
+    volumes:
+      - ./policies/opa:/policies:ro
+    ports:
+      - "${OPA_PORT:-8181}:8181"
+    networks: [ztna]
+
+  # --- Pomerium IAP (Phase 2) -----------------------------------------------
+  # Activate with: make up-phase2
+  pomerium:
+    profiles: ["phase2"]
+    image: pomerium/pomerium:v0.27.0
+    restart: unless-stopped
+    volumes:
+      - ./proxy/pomerium/config.yaml:/pomerium/config.yaml:ro
+    ports:
+      - "${POMERIUM_PORT:-8443}:443"
+    networks: [ztna]
+    depends_on:
+      - keycloak
+
+  # --- Mock EHR app (Phase 1) -----------------------------------------------
+  # Activate with: make up-phase3
+  ehr:
+    profiles: ["phase3"]
+    build:
+      context: ./apps/ehr
+    restart: unless-stopped
+    environment:
+      EHR_PORT: ${EHR_PORT:-8000}
+    ports:
+      - "${EHR_PORT:-8000}:8000"
+    networks: [ztna]
+
+  # --- Risk Evaluator (Phase 3) ---------------------------------------------
+  risk-evaluator:
+    profiles: ["phase3"]
+    build:
+      context: ./apps/risk-evaluator
+    restart: unless-stopped
+    environment:
+      RISK_EVAL_PORT: ${RISK_EVAL_PORT:-8001}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_local_only}@redis:6379/0
+      GEOLITE_DB_PATH: ${GEOLITE_DB_PATH:-/opt/geoip/GeoLite2-City.mmdb}
+    ports:
+      - "${RISK_EVAL_PORT:-8001}:8001"
+    networks: [ztna]
+    depends_on:
+      redis:
+        condition: service_healthy
